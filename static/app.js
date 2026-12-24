@@ -12,9 +12,13 @@
     isMuted: false,
     hasAutoStarted: false,
     consecutiveErrors: 0,
+    hudTimer: null,
   };
 
   const els = {
+    stage: document.getElementById("stage"),
+    hud: document.getElementById("hud"),
+    hudTrigger: document.getElementById("hud-trigger"),
     poolBadge: document.getElementById("pool-badge"),
     overlay: document.getElementById("player-overlay"),
     spinner: document.getElementById("overlay-spinner"),
@@ -23,8 +27,27 @@
     nextBtn: document.getElementById("next-btn"),
     pauseBtn: document.getElementById("pause-btn"),
     muteBtn: document.getElementById("mute-btn"),
+    fullscreenBtn: document.getElementById("fullscreen-btn"),
     nowPlayingLink: document.getElementById("now-playing-link"),
   };
+
+  function showHudTemporarily(ms = 3200) {
+    els.hud.classList.add("is-visible");
+    if (state.hudTimer) clearTimeout(state.hudTimer);
+    state.hudTimer = setTimeout(() => {
+      if (!els.hud.matches(":hover")) {
+        els.hud.classList.remove("is-visible");
+      }
+    }, ms);
+  }
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      els.stage.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }
 
   function pickNextVideo(rng = Math.random) {
     const playable = state.videos.filter((v) => !state.unembeddableIds.has(v.id));
@@ -55,6 +78,7 @@
 
     els.pauseBtn.textContent = state.isPlaying ? "⏸ Pause" : "▶ Resume";
     els.muteBtn.textContent = state.isMuted ? "🔇 Unmute" : "🔊 Mute";
+    els.fullscreenBtn.textContent = document.fullscreenElement ? "🗗" : "⛶";
 
     if (hasVideos) {
       els.poolBadge.textContent = `${state.playedInCycle.size} / ${state.videos.length}`;
@@ -98,6 +122,7 @@
     setOverlay(false);
     state.player.loadVideoById(next.id);
     updateUI();
+    showHudTemporarily(3500);
   }
 
   function maybeAutoStart() {
@@ -127,6 +152,7 @@
     } else if (event.data === YTState.PAUSED) {
       state.isPlaying = false;
       updateUI();
+      showHudTemporarily(4000);
     } else if (event.data === YTState.ENDED) {
       state.isPlaying = false;
       updateUI();
@@ -204,6 +230,37 @@
     }
   });
   els.unmutePill.addEventListener("click", unmutePlayer);
+  els.fullscreenBtn.addEventListener("click", toggleFullscreen);
+
+  els.hudTrigger.addEventListener("mouseenter", () => showHudTemporarily(3500));
+  document.addEventListener("mousemove", () => showHudTemporarily(3000));
+  document.addEventListener("touchstart", () => showHudTemporarily(3500), { passive: true });
+  document.addEventListener("fullscreenchange", updateUI);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    const key = e.key.toLowerCase();
+    if (key === "n" || e.key === "ArrowRight") {
+      playNext({ userInitiated: true });
+    } else if (key === " " || key === "k") {
+      e.preventDefault();
+      if (state.player && state.currentVideo) {
+        if (state.isPlaying) state.player.pauseVideo();
+        else state.player.playVideo();
+      }
+    } else if (key === "m") {
+      if (state.player) {
+        if (state.isMuted) unmutePlayer();
+        else {
+          state.player.mute();
+          state.isMuted = true;
+          updateUI();
+        }
+      }
+    } else if (key === "f") {
+      toggleFullscreen();
+    }
+  });
 
   window.FGCTV = {
     getState: () => ({
@@ -223,5 +280,6 @@
   ytScript.src = "https://www.youtube.com/iframe_api";
   document.head.appendChild(ytScript);
 
+  showHudTemporarily(4000);
   loadPool();
 })();

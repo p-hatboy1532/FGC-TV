@@ -7,40 +7,25 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <main class="shell">
-    <header class="header">
-      <div class="brand">
-        <span class="live-dot" aria-hidden="true"></span>
-        <h1>FGC TV</h1>
-        <span class="channel-tag">@TampaNeverSleeps</span>
-      </div>
-      <span id="pool-badge" class="pool-badge">Loading 500 matches…</span>
-    </header>
+  <div id="stage" class="stage">
+    <div id="yt-player"></div>
 
-    <div class="player-wrap">
-      <div id="yt-player"></div>
-
-      <div id="player-overlay" class="player-overlay">
-        <div class="spinner" id="overlay-spinner"></div>
-        <p id="overlay-message">Loading @TampaNeverSleeps…</p>
-      </div>
-
-      <button id="unmute-pill" type="button" class="unmute-pill hidden">
-        🔇 Click to Unmute
-      </button>
+    <div id="player-overlay" class="player-overlay">
+      <div class="spinner" id="overlay-spinner"></div>
+      <p id="overlay-message">Loading @TampaNeverSleeps…</p>
     </div>
 
-    <div class="controls">
-      <div class="buttons">
-        <button id="next-btn" type="button" class="btn btn-primary" disabled>
-          ⏭ Next
-        </button>
-        <button id="pause-btn" type="button" class="btn" disabled>
-          ⏸ Pause
-        </button>
-        <button id="mute-btn" type="button" class="btn" disabled>
-          🔊 Mute
-        </button>
+    <button id="unmute-pill" type="button" class="unmute-pill hidden">
+      🔇 Click to Unmute
+    </button>
+
+    <div id="hud-trigger" class="hud-trigger" aria-hidden="true"></div>
+
+    <div id="hud" class="hud is-visible">
+      <div class="hud-left">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span class="brand-name">FGC TV</span>
+        <span id="pool-badge" class="pool-badge">Loading…</span>
       </div>
 
       <a
@@ -52,8 +37,23 @@
       >
         Tuning in…
       </a>
+
+      <div class="hud-buttons">
+        <button id="next-btn" type="button" class="btn btn-primary" disabled title="Next video (N)">
+          ⏭ Next
+        </button>
+        <button id="pause-btn" type="button" class="btn" disabled title="Pause / Resume (Space)">
+          ⏸ Pause
+        </button>
+        <button id="mute-btn" type="button" class="btn" disabled title="Mute / Unmute (M)">
+          🔊 Mute
+        </button>
+        <button id="fullscreen-btn" type="button" class="btn" title="Fullscreen (F)">
+          ⛶
+        </button>
+      </div>
     </div>
-  </main>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>
