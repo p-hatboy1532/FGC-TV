@@ -1,17 +1,24 @@
 (() => {
   "use strict";
 
+  const MAX_CONSECUTIVE_ERRORS = 5;
+  const ERROR_RETRY_DELAY_MS = 2000;
+  const MIN_PLAY_BEFORE_END_MS = 3000;
+
   const state = {
     videos: [],
     playedInCycle: new Set(),
     unembeddableIds: new Set(),
     currentVideo: null,
     player: null,
+    ytApiReady: false,
     playerReady: false,
     isPlaying: false,
     isMuted: false,
-    hasAutoStarted: false,
+    hasPlayedCurrent: false,
+    loadedAt: 0,
     consecutiveErrors: 0,
+    errorTimer: null,
     hudTimer: null,
   };
 
@@ -91,6 +98,17 @@
     els.spinner.classList.toggle("hidden", !showSpinner);
   }
 
+  function setCurrentVideoMeta(video) {
+    state.currentVideo = video;
+    state.playedInCycle.add(video.id);
+    state.hasPlayedCurrent = false;
+    state.loadedAt = Date.now();
+
+    els.nowPlayingLink.textContent = video.title;
+    els.nowPlayingLink.title = video.title;
+    els.nowPlayingLink.href = video.url;
+  }
+
   function unmutePlayer() {
     if (!state.player || typeof state.player.unMute !== "function") return;
     state.player.unMute();
@@ -100,10 +118,17 @@
   }
 
   function playNext({ userInitiated = false } = {}) {
+    if (state.errorTimer) {
+      clearTimeout(state.errorTimer);
+      state.errorTimer = null;
+    }
     if (!state.playerReady || state.videos.length === 0) return;
 
-    if (userInitiated && state.isMuted && !els.unmutePill.classList.contains("hidden")) {
-      unmutePlayer();
+    if (userInitiated) {
+      state.consecutiveErrors = 0;
+      if (state.isMuted && !els.unmutePill.classList.contains("hidden")) {
+        unmutePlayer();
+      }
     }
 
     const next = pickNextVideo();
@@ -112,29 +137,11 @@
       return;
     }
 
-    state.currentVideo = next;
-    state.playedInCycle.add(next.id);
-
-    els.nowPlayingLink.textContent = next.title;
-    els.nowPlayingLink.title = next.title;
-    els.nowPlayingLink.href = next.url;
-
+    setCurrentVideoMeta(next);
     setOverlay(false);
     state.player.loadVideoById(next.id);
     updateUI();
     showHudTemporarily(3500);
-  }
-
-  function maybeAutoStart() {
-    if (state.hasAutoStarted || !state.playerReady || state.videos.length === 0) return;
-    state.hasAutoStarted = true;
-
-    if (typeof state.player.mute === "function") {
-      state.player.mute();
-      state.isMuted = true;
-      els.unmutePill.classList.remove("hidden");
-    }
-    playNext({ userInitiated: false });
   }
 
   function handleStateChange(event) {
@@ -143,6 +150,7 @@
 
     if (event.data === YTState.PLAYING) {
       state.isPlaying = true;
+      state.hasPlayedCurrent = true;
       state.consecutiveErrors = 0;
       setOverlay(false);
       if (typeof state.player.isMuted === "function") {
@@ -156,32 +164,60 @@
     } else if (event.data === YTState.ENDED) {
       state.isPlaying = false;
       updateUI();
-      playNext({ userInitiated: false });
+      // Guard against spurious ENDED events fired immediately on TV/WebView load
+      const elapsed = Date.now() - state.loadedAt;
+      if (state.hasPlayedCurrent || elapsed >= MIN_PLAY_BEFORE_END_MS) {
+        playNext({ userInitiated: false });
+      }
     }
   }
 
-  function handleError() {
+  function handleError(event) {
+    const code = event && typeof event.data !== "undefined" ? event.data : "unknown";
     if (state.currentVideo) {
       state.unembeddableIds.add(state.currentVideo.id);
     }
     state.consecutiveErrors += 1;
 
     if (
-      state.consecutiveErrors >= Math.max(state.videos.length, 1) ||
+      state.consecutiveErrors >= MAX_CONSECUTIVE_ERRORS ||
       state.unembeddableIds.size >= state.videos.length
     ) {
-      setOverlay(true, "Unable to play videos from this channel.", false);
+      setOverlay(
+        true,
+        `YouTube playback error (code ${code}). Press Next to retry.`,
+        false
+      );
+      showHudTemporarily(10000);
       return;
     }
-    playNext({ userInitiated: false });
+
+    els.nowPlayingLink.textContent = `Skipping unplayable video (YT error ${code})…`;
+    showHudTemporarily(3500);
+    if (state.errorTimer) clearTimeout(state.errorTimer);
+    state.errorTimer = setTimeout(() => {
+      state.errorTimer = null;
+      playNext({ userInitiated: false });
+    }, ERROR_RETRY_DELAY_MS);
   }
 
-  window.onYouTubeIframeAPIReady = () => {
+  function initPlayerIfReady() {
+    if (state.player || !state.ytApiReady || state.videos.length === 0) return;
+
+    const first = pickNextVideo();
+    if (!first) {
+      setOverlay(true, "No playable videos found.", false);
+      return;
+    }
+
+    setCurrentVideoMeta(first);
     state.player = new window.YT.Player("yt-player", {
       width: "100%",
       height: "100%",
+      videoId: first.id,
       playerVars: {
         autoplay: 1,
+        mute: 1,
         controls: 1,
         rel: 0,
         modestbranding: 1,
@@ -189,15 +225,24 @@
         origin: window.location.origin,
       },
       events: {
-        onReady: () => {
+        onReady: (e) => {
           state.playerReady = true;
+          state.isMuted = true;
+          els.unmutePill.classList.remove("hidden");
+          setOverlay(false);
+          e.target.mute();
+          e.target.playVideo();
           updateUI();
-          maybeAutoStart();
         },
         onStateChange: handleStateChange,
         onError: handleError,
       },
     });
+  }
+
+  window.onYouTubeIframeAPIReady = () => {
+    state.ytApiReady = true;
+    initPlayerIfReady();
   };
 
   async function loadPool() {
@@ -207,7 +252,7 @@
       if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
       state.videos = data.videos || [];
       updateUI();
-      maybeAutoStart();
+      initPlayerIfReady();
     } catch (err) {
       setOverlay(true, err.message || "Failed to load videos.", false);
       els.poolBadge.textContent = "Error";
@@ -232,9 +277,9 @@
   els.unmutePill.addEventListener("click", unmutePlayer);
   els.fullscreenBtn.addEventListener("click", toggleFullscreen);
 
+  // Only reveal the floating HUD when hovering the bottom edge (not anywhere else on screen)
   els.hudTrigger.addEventListener("mouseenter", () => showHudTemporarily(3500));
-  document.addEventListener("mousemove", () => showHudTemporarily(3000));
-  document.addEventListener("touchstart", () => showHudTemporarily(3500), { passive: true });
+  els.hud.addEventListener("mouseenter", () => showHudTemporarily(3500));
   document.addEventListener("fullscreenchange", updateUI);
 
   document.addEventListener("keydown", (e) => {
@@ -271,6 +316,7 @@
       isMuted: state.isMuted,
     }),
     simulateEnded: () => {
+      state.hasPlayedCurrent = true;
       const endedCode = window.YT ? window.YT.PlayerState.ENDED : 0;
       handleStateChange({ data: endedCode });
     },
